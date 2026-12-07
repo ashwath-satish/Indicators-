@@ -39,7 +39,11 @@
     areas: [],
     areaBySlug: {},
     byId: {},
-    loaded: false
+    loaded: false,
+    visibleList: [],
+    modalOrigin: null,
+    modalIndex: -1,
+    quiz: null
   };
 
   var app = document.getElementById("app");
@@ -70,17 +74,20 @@
     row.querySelector(".indicator-code").textContent = ind.code || "";
     row.querySelector(".indicator-area-tag").textContent = ind.area;
     row.querySelector(".indicator-title").textContent = ind.title;
-    row.querySelector(".indicator-excerpt").textContent = excerpt(ind.text, 150);
+    row.querySelector(".indicator-excerpt").textContent = ind.text;
     row.addEventListener("click", function (e) {
       e.preventDefault();
+      state.modalOrigin = location.hash || "#/";
+      state.modalIndex = state.visibleList.findIndex(function (item) { return item.id === ind.id; });
+      history.pushState({ indicatorModal: true }, "", "#/indicator/" + ind.id);
       openModal(ind.id);
-      history.pushState(null, "", "#/indicator/" + ind.id);
     });
     return row;
   }
 
   function renderIndicatorList(container, list) {
     container.innerHTML = "";
+    state.visibleList = list.slice();
     if (!list.length) {
       container.appendChild(el('<div class="empty-state">No indicators match that search.</div>'));
       return;
@@ -255,31 +262,130 @@
       '<h2 id="modal-title">' + ind.title + "</h2>" +
       '<p class="modal-text">' + ind.text + "</p>";
     document.getElementById("modal-backdrop").classList.add("open");
+    var nav = document.getElementById("modal-nav");
+    nav.hidden = state.modalIndex < 0 || state.visibleList.length < 2;
+    document.getElementById("modal-prev").disabled = state.modalIndex <= 0;
+    document.getElementById("modal-next").disabled = state.modalIndex >= state.visibleList.length - 1;
+    document.getElementById("modal-position").textContent = (state.modalIndex + 1) + " / " + state.visibleList.length;
   }
 
   function closeModal() {
     document.getElementById("modal-backdrop").classList.remove("open");
   }
 
-  document.getElementById("modal-close").addEventListener("click", function () {
-    closeModal();
-    history.back();
-  });
+  function dismissModal() {
+    if (!document.getElementById("modal-backdrop").classList.contains("open")) return;
+    if (history.state && history.state.indicatorModal && state.modalOrigin) {
+      history.back();
+    } else {
+      closeModal();
+      state.modalOrigin = null;
+      history.replaceState(null, "", "#/");
+      route();
+    }
+  }
+
+  function moveModal(delta) {
+    var next = state.modalIndex + delta;
+    if (next < 0 || next >= state.visibleList.length) return;
+    state.modalIndex = next;
+    var ind = state.visibleList[next];
+    history.replaceState({ indicatorModal: true }, "", "#/indicator/" + ind.id);
+    openModal(ind.id);
+  }
+
+  document.getElementById("modal-close").addEventListener("click", dismissModal);
+  document.getElementById("modal-prev").addEventListener("click", function () { moveModal(-1); });
+  document.getElementById("modal-next").addEventListener("click", function () { moveModal(1); });
   document.getElementById("modal-backdrop").addEventListener("click", function (e) {
-    if (e.target.id === "modal-backdrop") { closeModal(); history.back(); }
+    if (e.target.id === "modal-backdrop") dismissModal();
   });
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { closeModal(); }
+    if (!document.getElementById("modal-backdrop").classList.contains("open")) return;
+    if (e.key === "Escape") dismissModal();
+    if (e.key === "ArrowLeft") moveModal(-1);
+    if (e.key === "ArrowRight") moveModal(1);
   });
 
+  function renderQuiz() {
+    app.innerHTML = templates["tpl-quiz"];
+    var cluster = document.getElementById("quiz-cluster");
+    var area = document.getElementById("quiz-area");
+    CATEGORIES.forEach(function (cat) { cluster.add(new Option(cat.label, cat.slug)); });
+    function updateAreas() {
+      var previous = area.value;
+      area.innerHTML = "";
+      area.add(new Option("All instructional areas", ""));
+      var options = cluster.value ? areasForCategory(cluster.value) : state.areas;
+      options.forEach(function (a) { area.add(new Option(a.name, a.slug)); });
+      if (options.some(function (a) { return a.slug === previous; })) area.value = previous;
+    }
+    updateAreas();
+    cluster.addEventListener("change", updateAreas);
+    document.getElementById("quiz-setup").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var pool = cluster.value ? indicatorsForCategory(cluster.value) : state.indicators.slice();
+      if (area.value) pool = pool.filter(function (ind) { return ind.areaSlug === area.value; });
+      if (!pool.length) {
+        document.getElementById("quiz-message").textContent = "No indicators match these choices.";
+        return;
+      }
+      for (var i = pool.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+      }
+      var requested = Math.max(1, Math.floor(Number(document.getElementById("quiz-count").value) || 1));
+      state.quiz = { questions: pool.slice(0, requested), index: 0, known: 0, review: 0 };
+      document.getElementById("quiz-setup").hidden = true;
+      document.getElementById("quiz-message").textContent = requested > pool.length ? "Using all " + pool.length + " available indicators." : "";
+      showQuestion();
+    });
+  }
+
+  function showQuestion() {
+    var quiz = state.quiz;
+    var panel = document.getElementById("quiz-panel");
+    panel.hidden = false;
+    if (quiz.index >= quiz.questions.length) {
+      panel.innerHTML = '<h2>Quiz complete</h2><p>You marked ' + quiz.known + ' as understood and ' + quiz.review + ' to review.</p><button type="button" id="quiz-restart">Start another quiz</button>';
+      document.getElementById("quiz-restart").addEventListener("click", renderQuiz);
+      return;
+    }
+    var ind = quiz.questions[quiz.index];
+    panel.innerHTML = '<p class="quiz-progress"></p><p class="indicator-code"></p><h2 class="quiz-title"></h2><p class="quiz-instruction">Explain this indicator in your own words. Include why it matters or an example if helpful.</p><label for="quiz-answer">Your answer</label><textarea id="quiz-answer" rows="5" placeholder="Type your explanation here"></textarea><div class="quiz-actions"><button type="button" id="quiz-reveal">Compare answer</button><button type="button" class="secondary" id="quiz-skip">Skip</button></div><div id="quiz-feedback" hidden><h3>Reference explanation</h3><p class="quiz-reference"></p><p>Compare the main idea with your answer, then choose how you did.</p><div class="quiz-actions"><button type="button" id="quiz-known">I understood it</button><button type="button" class="secondary" id="quiz-review">Review this</button></div></div>';
+    panel.querySelector(".quiz-progress").textContent = "Question " + (quiz.index + 1) + " of " + quiz.questions.length;
+    panel.querySelector(".indicator-code").textContent = (ind.code || "") + " · " + ind.area;
+    panel.querySelector(".quiz-title").textContent = ind.title;
+    panel.querySelector(".quiz-reference").textContent = ind.text;
+    document.getElementById("quiz-reveal").addEventListener("click", function () {
+      if (!document.getElementById("quiz-answer").value.trim()) {
+        document.getElementById("quiz-answer").focus();
+        return;
+      }
+      document.getElementById("quiz-feedback").hidden = false;
+      this.disabled = true;
+    });
+    document.getElementById("quiz-skip").addEventListener("click", function () { quiz.review++; quiz.index++; showQuestion(); });
+    document.getElementById("quiz-known").addEventListener("click", function () { quiz.known++; quiz.index++; showQuestion(); });
+    document.getElementById("quiz-review").addEventListener("click", function () { quiz.review++; quiz.index++; showQuestion(); });
+  }
+
   function route() {
+    if (state.modalOrigin && (location.hash || "#/") === state.modalOrigin && document.getElementById("modal-backdrop").classList.contains("open")) {
+      closeModal();
+      state.modalOrigin = null;
+      return;
+    }
     closeModal();
+    state.modalOrigin = null;
+    state.modalIndex = -1;
     var hash = location.hash.replace(/^#\/?/, "");
     var parts = hash.split("/").filter(Boolean);
 
     if (parts.length === 0) return renderHome();
     if (parts[0] === "areas") return renderAreasPage();
     if (parts[0] === "about") return renderAbout();
+    if (parts[0] === "quiz") return renderQuiz();
     if (parts[0] === "category" && parts[1]) return renderCategoryPage(parts[1]);
     if (parts[0] === "area" && parts[1]) return renderAreaPage(parts[1]);
     if (parts[0] === "search" && parts[1]) return renderSearchPage(decodeURIComponent(parts.slice(1).join("/")));
