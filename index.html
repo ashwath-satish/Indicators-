@@ -21,6 +21,7 @@
     </form>
     <nav class="topbar-nav">
       <a href="#/areas">Areas</a>
+      <a href="#/quiz">Quiz</a>
       <a href="#/about">About</a>
     </nav>
   </header>
@@ -112,6 +113,18 @@
     </div>
   </script>
 
+  <script id="tpl-quiz" type="text/x-template">
+    <div class="page-header"><h1>Quiz mode</h1><p class="page-sub">Practice explaining random indicators in your own words.</p></div>
+    <form id="quiz-setup" class="quiz-setup">
+      <label for="quiz-cluster">Career cluster</label><select id="quiz-cluster"><option value="">All clusters</option></select>
+      <label for="quiz-area">Instructional area</label><select id="quiz-area"></select>
+      <label for="quiz-count">Number of indicators</label><input id="quiz-count" type="number" min="1" max="2201" value="10" required />
+      <button type="submit">Start quiz</button>
+    </form>
+    <p id="quiz-message" role="status"></p>
+    <section id="quiz-panel" class="quiz-panel" aria-live="polite" hidden></section>
+  </script>
+
   <script id="tpl-indicator-row" type="text/x-template">
     <a class="indicator-row" href="#">
       <span class="indicator-code"></span>
@@ -127,6 +140,7 @@
     <div class="modal" id="indicator-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <button class="modal-close" id="modal-close" aria-label="Close">✕</button>
       <div class="modal-body" id="modal-body"></div>
+      <div class="modal-nav" id="modal-nav" hidden><button type="button" id="modal-prev" aria-label="Previous indicator">← Previous</button><span id="modal-position"></span><button type="button" id="modal-next" aria-label="Next indicator">Next →</button></div>
     </div>
   </div>
 
